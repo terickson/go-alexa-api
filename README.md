@@ -65,6 +65,46 @@ docker compose ps
 docker compose logs --tail=20
 ```
 
+## Remote Access via Home Assistant (Alexa)
+
+Alexa needs a public HTTPS endpoint. Behind CGNAT you cannot port forward, so requests go through [Nabu Casa](https://www.nabucasa.com/) to Home Assistant, which forwards them to this server on the LAN:
+
+```
+Alexa skill -> hooks.nabu.casa -> Home Assistant -> http://<server>:8000/echo/{fr|mbr}
+```
+
+The skills, invocation names and intents stay the same. Only the endpoint URL changes.
+
+### 1. Install the integration
+
+```bash
+scp -r homeassistant/custom_components/tv_skill_proxy root@homeassistant.home:/config/custom_components/
+```
+
+### 2. Configure it
+
+Add two random IDs (`openssl rand -hex 32`) to `/config/secrets.yaml` as `tv_skill_fr_webhook` and `tv_skill_mbr_webhook`, then add this to `/config/configuration.yaml`:
+
+```yaml
+tv_skill_proxy:
+  base_url: http://192.168.72.222:8000
+  hooks:
+    - webhook_id: !secret tv_skill_fr_webhook
+      path: /echo/fr
+    - webhook_id: !secret tv_skill_mbr_webhook
+      path: /echo/mbr
+```
+
+Run `ha core check`, then `ha core restart`.
+
+### 3. Create the public URLs
+
+In Home Assistant, go to **Settings > Home Assistant Cloud > Webhooks** and enable both TV skill webhooks. Copy each `hooks.nabu.casa` URL. Treat these URLs like passwords, because this server does not verify Amazon's request signature.
+
+### 4. Point the skills at them
+
+In the Alexa developer console, for each skill, open **Endpoint**, choose **HTTPS**, paste that room's URL, select the trusted certificate authority option, and save.
+
 ## Supported Voice Commands
 
 | Command | Description |
@@ -112,9 +152,9 @@ Add the output to your `.env` file as `GOOGLE_WEBHOOK_TOKEN=<value>`. If this va
 
 ### 2. Expose the Server via HTTPS
 
-IFTTT requires a public HTTPS URL.
+IFTTT requires a public HTTPS URL that reaches the `/action/*` endpoints.
 
-**For production** — put nginx or Caddy in front of this server with a TLS certificate (e.g., Let's Encrypt via Certbot).
+> The Home Assistant proxy described above forwards only the Alexa skills. Behind CGNAT, the IFTTT endpoints have no public URL and do not work.
 
 ### 3. Create an IFTTT Account
 
